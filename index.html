@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flappy Linea</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            display: flex;
+            justify_content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            touch-action: none;
+        }
+        canvas {
+            border: 2px solid #555;
+            background-color: #000;
+            /* Mobilde daha iyi görünüm için gölge */
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.1);
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="oyunCanvas" width="320" height="480"></canvas>
+
+<script>
+    const canvas = document.getElementById("oyunCanvas");
+    const ctx = canvas.getContext("2d");
+
+    // --- AYARLAR ---
+    let frames = 0;
+    
+    // Resim Yükleme
+    const kusResmi = new Image();
+    kusResmi.src = "kus.png"; 
+
+    // Oyun Durumu
+    const state = {
+        current: 0,
+        getReady: 0,
+        game: 1,
+        over: 2
+    };
+
+    // --- KONTROLLER ---
+    function zipla() {
+        switch(state.current) {
+            case state.getReady:
+                state.current = state.game;
+                break;
+            case state.game:
+                bird.flap();
+                break;
+            case state.over:
+                resetGame();
+                state.current = state.getReady;
+                break;
+        }
+    }
+
+    // Bilgisayar (Tıklama ve Boşluk Tuşu)
+    document.addEventListener("keydown", function(e) {
+        if(e.code === "Space") zipla();
+    });
+    canvas.addEventListener("mousedown", zipla);
+
+    // Telefon (Dokunma)
+    canvas.addEventListener("touchstart", function(e) {
+        e.preventDefault(); 
+        zipla();
+    }, {passive: false});
+
+    function resetGame() {
+        bird.speed = 0;
+        bird.rotation = 0;
+        bird.y = 150;
+        pipes.position = [];
+        score.value = 0;
+        frames = 0;
+    }
+
+    // --- KUŞ NESNESİ ---
+    const bird = {
+        x: 50,
+        y: 150,
+        speed: 0,
+        gravity: 0.25,
+        jump: -4.5,
+        rotation: 0,
+        width: 25,  // YENİ: Kuş boyutu küçüldü (Eskiden 40 idi)
+        height: 25,
+        
+        draw: function() {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            
+            if(state.current == state.game) {
+                this.rotation = Math.min(Math.PI / 4, Math.max(-Math.PI / 4, (this.speed * 0.1))); 
+            } else {
+                this.rotation = 0;
+            }
+            ctx.rotate(this.rotation);
+            
+            // Resmi ortalayarak çiz (25x25 piksel)
+            if (kusResmi.complete && kusResmi.naturalHeight !== 0) {
+                ctx.drawImage(kusResmi, -this.width/2, -this.height/2, this.width, this.height);
+            } else {
+                // Resim yoksa Sarı Kutu
+                ctx.fillStyle = "yellow";
+                ctx.fillRect(-this.width/2, -this.height/2, this.width, this.height);
+            }
+            
+            ctx.restore();
+        },
+        
+        update: function() {
+            if(state.current == state.getReady) {
+                this.y = 150;
+            } else {
+                this.speed += this.gravity;
+                this.y += this.speed;
+
+                if(this.y + this.height/2 >= canvas.height) {
+                    this.y = canvas.height - this.height/2;
+                    state.current = state.over;
+                }
+            }
+        },
+        
+        flap: function() {
+            this.speed = this.jump;
+        }
+    }
+
+    // --- BORULAR ---
+    const pipes = {
+        position: [],
+        w: 50,
+        h: 400,
+        gap: 130, // Boru aralığı
+        dx: 2,
+        
+        draw: function() {
+            for(let i = 0; i < this.position.length; i++) {
+                let p = this.position[i];
+                let topY = p.y;
+                let bottomY = p.y + this.h + this.gap;
+                
+                ctx.fillStyle = "#228B22"; // Yeşil
+                ctx.strokeStyle = "#FFFFFF"; // Beyaz Çerçeve
+                ctx.lineWidth = 2;
+
+                ctx.fillRect(p.x, topY, this.w, this.h);
+                ctx.strokeRect(p.x, topY, this.w, this.h);
+                
+                ctx.fillRect(p.x, bottomY, this.w, this.h);
+                ctx.strokeRect(p.x, bottomY, this.w, this.h);
+            }
+        },
+        
+        update: function() {
+            if(state.current !== state.game) return;
+            
+            if(frames % 120 == 0) {
+                this.position.push({
+                    x: canvas.width,
+                    y: -150 * (Math.random() + 1)
+                });
+            }
+            
+            for(let i = 0; i < this.position.length; i++) {
+                let p = this.position[i];
+                let bottomPipeY = p.y + this.h + this.gap;
+                
+                // ÇARPIŞMA KONTROLÜ (Küçük kuşa göre ayarlandı)
+                // Hitbox'ı biraz daha affedici yaptık (+/- 8 piksel)
+                let birdLeft = bird.x - 8;
+                let birdRight = bird.x + 8;
+                let birdTop = bird.y - 8;
+                let birdBottom = bird.y + 8;
+
+                // Üst Boru Çarpışması
+                if(birdRight > p.x && birdLeft < p.x + this.w && birdTop < p.y + this.h) {
+                    state.current = state.over;
+                }
+                // Alt Boru Çarpışması
+                if(birdRight > p.x && birdLeft < p.x + this.w && birdBottom > bottomPipeY) {
+                    state.current = state.over;
+                }
+                
+                p.x -= this.dx;
+                
+                if(p.x + this.w <= 0) {
+                    this.position.shift();
+                    score.value += 1;
+                    score.best = Math.max(score.value, score.best);
+                    localStorage.setItem("flappyLinea_best", score.best);
+                }
+            }
+        }
+    }
+
+    // --- SKOR VE REKOR ---
+    const score = {
+        best: localStorage.getItem("flappyLinea_best") || 0,
+        value: 0,
+        
+        draw: function() {
+            ctx.fillStyle = "#FFF";
+            ctx.strokeStyle = "#000";
+            
+            if(state.current == state.game) {
+                // Oyun sırasında skor (Sol Üst)
+                ctx.lineWidth = 2;
+                ctx.font = "30px Arial";
+                ctx.fillText(this.value, 10, 40);
+                
+                // Oyun sırasında rekor (Sağ Üst - Altın Rengi)
+                ctx.fillStyle = "#FFD700"; // Gold
+                ctx.font = "20px Arial";
+                ctx.fillText("Rekor: " + this.best, canvas.width - 110, 30);
+                
+            } else if(state.current == state.over) {
+                // Oyun Sonu Ekranı
+                ctx.fillStyle = "#FFF";
+                ctx.font = "25px Arial";
+                ctx.fillText("Skor: " + this.value, canvas.width/2 - 40, 180);
+                
+                ctx.fillStyle = "#FFD700";
+                ctx.fillText("Rekor: " + this.best, canvas.width/2 - 45, 220);
+                
+                ctx.fillStyle = "#FFF";
+                ctx.font = "30px Arial";
+                ctx.fillText("TEKRAR DENE", canvas.width/2 - 100, 300);
+            } else if(state.current == state.getReady) {
+                ctx.fillStyle = "#FFF";
+                ctx.font = "20px Arial";
+                ctx.fillText("Başlamak için Dokun", canvas.width/2 - 90, 200);
+                
+                // Başlangıç ekranında da rekoru göster
+                ctx.fillStyle = "#FFD700";
+                ctx.fillText("Rekor: " + this.best, canvas.width/2 - 40, 50);
+            }
+        }
+    }
+
+    // --- OYUN DÖNGÜSÜ ---
+    function loop() {
+        // Arka Planı Temizle (Siyah)
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        pipes.draw();
+        pipes.update();
+        
+        bird.draw();
+        bird.update();
+        
+        score.draw();
+        
+        frames++;
+    }
+    
+    // --- HIZ SABİTLEYİCİ ---
+    // Bu satır sayesinde oyun her telefonda saniyede 60 kare hızında çalışır.
+    // Hızlı düşme sorunu tamamen çözülür.
+    setInterval(loop, 1000 / 60);
+
+</script>
+</body>
+</html>
